@@ -455,7 +455,9 @@ def create_schema(conn: sqlite3.Connection):
         CREATE TABLE IF NOT EXISTS stations (
             stationID INTEGER NOT NULL PRIMARY KEY,
             stationTypeID INTEGER, stationName TEXT,
-            regionID INTEGER, solarSystemID INTEGER, security REAL
+            regionID INTEGER, solarSystemID INTEGER, security REAL,
+            ownerID INTEGER, reprocessing INTEGER NOT NULL DEFAULT 0,
+            reprocessingEfficiency REAL
         );
 
         CREATE TABLE IF NOT EXISTS factions (
@@ -2025,7 +2027,26 @@ def _build_station_names(sde_dir: str) -> dict:
     return result
 
 
+def _reprocessing_operation_ids(sde_dir: str) -> set:
+    """Operation ids whose service list contains the Reprocessing Plant service."""
+    svc_path = fsd_path(sde_dir, "stationServices.yaml")
+    ops_path = fsd_path(sde_dir, "stationOperations.yaml")
+    if not (os.path.exists(svc_path) and os.path.exists(ops_path)):
+        return set()
+    wanted = set()
+    for sid, entry in load_yaml_cached(svc_path).items():
+        name = entry.get("serviceName", entry.get("name", {}))
+        name = name.get("en", "") if isinstance(name, dict) else str(name)
+        if name.strip().lower() == "reprocessing plant":
+            wanted.add(sid)
+    if not wanted:
+        log("  WARN: Reprocessing Plant service not found in stationServices.yaml")
+    return {oid for oid, op in load_yaml_cached(ops_path).items()
+            if wanted & set(op.get("services") or [])}
+
+
 def insert_stations(conn: sqlite3.Connection, sde_dir: str):
+    reproc_ops = _reprocessing_operation_ids(sde_dir)
     bsd_path = os.path.join(sde_dir, "bsd", "staStations.yaml")
     npc_path = fsd_path(sde_dir, "npcStations.yaml")
     rows = []
@@ -2040,6 +2061,9 @@ def insert_stations(conn: sqlite3.Connection, sde_dir: str):
                 entry.get("regionID"),
                 entry.get("solarSystemID"),
                 entry.get("security"),
+                entry.get("corporationID"),
+                1 if entry.get("operationID") in reproc_ops else 0,
+                None,
             ))
     elif os.path.exists(npc_path):
         log("Inserting stations from npcStations.yaml...")
@@ -2057,11 +2081,14 @@ def insert_stations(conn: sqlite3.Connection, sde_dir: str):
                 None,
                 entry.get("solarSystemID"),
                 security,
+                entry.get("ownerID"),
+                1 if entry.get("operationID") in reproc_ops else 0,
+                entry.get("reprocessingEfficiency"),
             ))
     else:
         log("SKIP: no stations file found")
         return
-    conn.executemany("INSERT OR REPLACE INTO stations VALUES (?,?,?,?,?,?)", rows)
+    conn.executemany("INSERT OR REPLACE INTO stations VALUES (?,?,?,?,?,?,?,?,?)", rows)
     conn.commit()
     log(f"  {len(rows)} stations")
 
