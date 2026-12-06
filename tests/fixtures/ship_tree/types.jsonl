@@ -1,0 +1,6 @@
+{"_key": 603, "groupID": 25, "name": {"en": "Merlin"}, "published": true, "shipTreeGroupID": 8, "factionID": 500001, "techLevel": 1, "metaLevel": 0}
+{"_key": 17619, "groupID": 25, "name": {"en": "Caldari Navy Hookbill"}, "published": true, "shipTreeGroupID": 9, "factionID": 500001, "techLevel": 1, "metaLevel": 6}
+{"_key": 620, "groupID": 25, "name": {"en": "Osprey"}, "published": true, "shipTreeGroupID": 16, "factionID": 500001, "techLevel": 1, "metaLevel": 0}
+{"_key": 17924, "groupID": 25, "name": {"en": "Worm"}, "published": true, "shipTreeGroupID": 8, "factionID": 500010, "techLevel": 1, "metaLevel": 6}
+{"_key": 999, "groupID": 25, "name": {"en": "Unpublished"}, "published": false, "shipTreeGroupID": 8, "factionID": 500001, "techLevel": 1, "metaLevel": 0}
+{"_key": 3330, "groupID": 255, "name": {"en": "Frigate skill"}, "published": true}

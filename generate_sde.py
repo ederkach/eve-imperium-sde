@@ -763,6 +763,26 @@ def create_schema(conn: sqlite3.Connection):
             certificate_id INTEGER NOT NULL,
             PRIMARY KEY (ship_type_id, level, certificate_id)
         );
+
+        CREATE TABLE IF NOT EXISTS ship_tree_classes (
+            id INTEGER PRIMARY KEY, name TEXT, ru_name TEXT, zh_name TEXT,
+            description TEXT, description_ru TEXT, description_zh TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS ship_tree_class_prereqs (
+            class_id INTEGER, faction_id INTEGER, skill_id INTEGER, level INTEGER, display INTEGER,
+            PRIMARY KEY (class_id, faction_id, skill_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ship_tree_factions (
+            faction_id INTEGER PRIMARY KEY,
+            description TEXT, description_ru TEXT, description_zh TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS ship_tree_hulls (
+            type_id INTEGER PRIMARY KEY, class_id INTEGER, faction_id INTEGER,
+            tech_level INTEGER, meta_level INTEGER
+        );
     """)
     conn.commit()
 
@@ -2715,6 +2735,41 @@ def insert_masteries(conn: sqlite3.Connection, sde_dir: str):
     log(f"Inserted {len(rows)} mastery rows")
 
 
+def insert_ship_tree(conn: sqlite3.Connection, sde_dir: str):
+    """shipTreeGroups/shipTreeFactions + the ship-tree fields of types (published ships only)."""
+    gpath = fsd_path(sde_dir, "shipTreeGroups.yaml")
+    fpath = fsd_path(sde_dir, "shipTreeFactions.yaml")
+    tpath = fsd_path(sde_dir, "typeIDs.yaml", "types.yaml")
+    if not (os.path.exists(gpath) and os.path.exists(fpath) and os.path.exists(tpath)):
+        log("ship tree not in this SDE, skipping")
+        return
+    classes, prereqs = [], []
+    for cid, g in load_yaml(gpath).items():
+        n, d = multiname(g), multiname(g, "description")
+        classes.append((int(cid), n.get("en"), n.get("ru"), n.get("zh"), d.get("en"), d.get("ru"), d.get("zh")))
+        for fid, fp in (g.get("preReqSkills") or {}).items():
+            for sid, sk in (fp.get("skills") or {}).items():
+                prereqs.append((int(cid), int(fid), int(sid), int(sk["level"]), int(bool(sk.get("display")))))
+    factions = []
+    for fid, f in load_yaml(fpath).items():
+        d = multiname(f, "description")
+        factions.append((int(fid), d.get("en"), d.get("ru"), d.get("zh")))
+    class_ids = {c[0] for c in classes}
+    faction_ids = {f[0] for f in factions}
+    ships = {r[0] for r in conn.execute("SELECT type_id FROM types WHERE published AND categoryID = 6")}
+    hulls = []
+    for tid, t in load_yaml(tpath).items():
+        tid = int(tid)
+        if tid in ships and t.get("shipTreeGroupID") in class_ids and t.get("factionID") in faction_ids:
+            hulls.append((tid, t["shipTreeGroupID"], t["factionID"], t.get("techLevel"), t.get("metaLevel")))
+    conn.executemany("INSERT INTO ship_tree_classes VALUES (?,?,?,?,?,?,?)", classes)
+    conn.executemany("INSERT INTO ship_tree_class_prereqs VALUES (?,?,?,?,?)", prereqs)
+    conn.executemany("INSERT INTO ship_tree_factions VALUES (?,?,?,?)", factions)
+    conn.executemany("INSERT INTO ship_tree_hulls VALUES (?,?,?,?,?)", hulls)
+    conn.commit()
+    log(f"Inserted ship tree: {len(classes)} classes, {len(factions)} factions, {len(hulls)} hulls")
+
+
 def insert_ore_colors(conn: sqlite3.Connection):
     log("Inserting ore_colors...")
     rows = [
@@ -3059,6 +3114,7 @@ def main():
     insert_alpha(conn, sde_dir)
     insert_certificates(conn, sde_dir)
     insert_masteries(conn, sde_dir)
+    insert_ship_tree(conn, sde_dir)
     insert_version_info(conn, patch_number=args.patch)
 
     if args.fetch_descriptions:
